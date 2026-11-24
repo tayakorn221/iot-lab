@@ -18,12 +18,16 @@ class DustSensor {
   void poll();
   void read(Telemetry& t);
 
+  PmsState state() const;
+  uint32_t warmupLeftS() const;  // วินาทีที่เหลือก่อนส่งค่าได้ · 0 ถ้าไม่ได้อุ่นเครื่องอยู่
+
  private:
   void onFrame(const PmsReading& r, uint32_t now);
 
   HardwareSerial* port_ = nullptr;
   PmsParser parser_;
 
+  bool everAlive_ = false;  // เคยได้ frame สักครั้งตั้งแต่บูต — แยก "ไม่ได้ต่อ" กับ "สายหลุดกลางทาง"
   bool alive_ = false;      // มี frame เข้ามาภายใน PMS_LOST_MS ล่าสุด
   bool warm_ = false;       // พ้นช่วงอุ่นเครื่องแล้ว
   uint32_t aliveSince_ = 0; // เวลาที่ frame แรกของรอบนี้เข้ามา (ใช้แทนเวลาที่พัดลมเริ่มหมุน)

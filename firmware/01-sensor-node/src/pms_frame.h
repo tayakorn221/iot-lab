@@ -14,6 +14,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// สถานะเซนเซอร์ฝุ่นตอนนี้ — DustSensor บอก · จอใช้แสดง
+enum class PmsState : uint8_t {
+  Absent,   // ยังไม่เคยได้ frame ตั้งแต่บูต (ไม่ได้ต่อ / สาย TX ไม่ถึง)
+  Warming,  // ได้ frame แล้ว แต่ยังไม่ครบ PMS_WARMUP_MS
+  Ok,       // ส่งค่าได้
+  Lost,     // เคยได้ แล้วเงียบเกิน PMS_LOST_MS
+};
+
 struct PmsReading {
   uint16_t pm1 = 0;   // µg/m³ atmospheric
   uint16_t pm25 = 0;

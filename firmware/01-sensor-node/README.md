@@ -19,6 +19,8 @@
 | `src/env_sensor.cpp` | BME280 — อ่าน chip ID, แยก BMP280 ปลอม, สายหลุดแล้วหาใหม่เอง |
 | `src/dust_sensor.cpp` | PMS5003 ทาง UART2 — เก็บ frame ทุกรอบ `loop()`, ทิ้ง 30 วิแรก, ส่งค่าเฉลี่ยต่อรอบ 10 วิ, สายหลุดแล้วรอเอง (v0.3.0) |
 | `src/pms_frame.cpp` | แกะ frame 32 byte ของ PMS5003 + checksum · ไม่พึ่ง Arduino — เทสต์บนโน้ตบุ๊กใน `test/test_pms_frame/` |
+| `src/display.cpp` | จอ OLED SSD1306 — หาจอทุกครั้งก่อนวาด (ไม่มีจอก็ทำงานต่อ เสียบทีหลังก็ติดเอง) · วาดหลังวัดทุกรอบและเมื่อเน็ตหลุด/กลับ (v0.5.0) |
+| `src/display_format.cpp` | ตัดสินข้อความบนจอ + ระดับ PM2.5 ชุดเดียวกับ dashboard · ไม่พึ่ง Arduino — เทสต์ใน `test/test_display_format/` |
 | `src/telemetry.cpp` | struct หนึ่งรอบวัด → JSON (field ที่ไม่มีค่าไม่ใส่) · รวม field สุขภาพบอร์ด `uptime_s` `heap_free` `heap_min_free` `rssi_dbm` (0.4.0+) |
 
 ## 1. ตั้ง secrets (ครั้งเดียวต่อเครื่องที่ build)
@@ -206,6 +208,29 @@ pio test -e native
 
 ผลจริง → บันทึกลง journal ของด่าน (log serial เก็บใน `../../../_work/serial/`)
 
-### จอ OLED (ยังไม่ได้ทำ)
+### จอ OLED 0.96" (v0.5.0)
 
-จอ SSD1306 `0x3C` อยู่บน `Wire` ตัวเดียวกับ BME280 (`0x77`) ได้เลย ไม่ชน address
+จอ SSD1306 128×64 แบบ I2C 4 ขา ใช้สายคู่เดียวกับ BME280 (จอ `0x3C` หรือ `0x3D` · BME280 `0x77` ไม่ชนกัน)
+ต่อสาย: [`hardware/wiring/README.md`](../../hardware/wiring/README.md) หัวข้อ + จอ OLED — ทั้งสองตัวต้องแชร์ 3V3 · GND · GPIO21 · GPIO22 ผ่านแถวบน breadboard
+
+```
+node-01        ONLINE     ← ชื่อโหนด · ONLINE / NO BROKER / NO WIFI
+PM2.5  19  ug/m3          ← ค่าเฉลี่ย 10 วิล่าสุด ตัวเดียวกับที่ส่งขึ้น MQTT
+GOOD             ■■□□□    ← ระดับ หรือ WARM-UP 23s / NO PM SENSOR / PM SENSOR LOST
+27.3°C 61% 1008hPa
+```
+
+ระดับใช้เกณฑ์เดียวกับ dashboard: VERY GOOD ≤15 · GOOD ≤25 · MODERATE ≤37.5 · AFFECTS HEALTH ≤75 · UNHEALTHY เกินนั้น (ฟอนต์ในตัวไม่มีภาษาไทย)
+
+- วาดใหม่หลังวัดทุก 10 วิ และทันทีที่เน็ตหลุด/กลับ · วาดหนึ่งครั้ง ~25 ms ไม่กวนการส่ง
+- ไม่มีจอ เฟิร์มแวร์ทำงานปกติ · ถอด/เสียบจอระหว่างรัน จอกลับมาในรอบวาดถัดไปเอง ไม่ต้องรีบูต
+- ถนอมจอ: ความสว่างต่ำ (`OLED_CONTRAST`) และเลื่อนภาพ 1–2 px ทุกครั้งที่วาด กันรอยค้าง
+
+เช็กลิสต์วันต่อจอ:
+
+- [ ] serial ตอนบูต: `[oled] SSD1306 found at 0x3C` และจอขึ้นหน้าบูต `node-01 / firmware v0.5.0`
+- [ ] BME280 ยังอ่านได้หลังต่อจอ (`[pub]` ยังมี `temp_c`) — ไม่ได้ = สายแถวไหนบน breadboard หลุด
+- [ ] ภายใน 10 วิ จอเป็นหน้าหลัก ค่า PM2.5 ตรงกับ dashboard รอบเดียวกัน
+- [ ] หยุด broker (`docker stop iotlab-broker`) → มุมขวาบนเป็น `NO BROKER` ภายใน ~1 นาที (รอ keepalive) · `docker start iotlab-broker` แล้วกลับเป็น `ONLINE`
+- [ ] จอว่างแต่ serial เจอ `found` = ต่อ VCC ผิดขา · serial ขึ้น `no SSD1306` = สลับ SDA/SCL หรือสายหลวม
+- [ ] จอมีขยะ/เส้นแปลก = สายยาวหรือหลวม ลด `OLED_I2C_HZ` เป็น `100000` ใน `config.h`
