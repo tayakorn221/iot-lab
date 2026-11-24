@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS telemetry (
     pm1_ugm3    REAL,
     pm25_ugm3   REAL,
     pm10_ugm3   REAL,
-    uptime_s    INTEGER,           -- สุขภาพบอร์ด (field เสริม · เฟิร์มแวร์ 0.3.0+)
+    uptime_s    INTEGER,           -- สุขภาพบอร์ด (field เสริม · เฟิร์มแวร์ 0.4.0+)
     heap_free   INTEGER,
     heap_min_free INTEGER,
     rssi_dbm    INTEGER

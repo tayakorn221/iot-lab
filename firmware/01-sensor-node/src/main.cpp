@@ -1,4 +1,4 @@
-// 01-sensor-node — ด่าน 1: ESP32 + BME280 → MQTT ทุก 10 วินาที
+// 01-sensor-node — ด่าน 1: ESP32 + BME280 (+ PMS5003 ถ้าต่อ) → MQTT ทุก 10 วินาที
 // topic/payload ตาม shared/mqtt-contract.md (v1) · พฤติกรรมเลียน tools/fake-node.py
 //
 // loop() ไม่มี while วนรอ: ทุกรอบ ดูแล Wi-Fi → ดูแล MQTT → ถึงเวลาก็วัดแล้วส่ง → อัปเดตไฟ
@@ -10,6 +10,7 @@
 #include <esp_timer.h>
 
 #include "config.h"
+#include "dust_sensor.h"
 #include "env_sensor.h"
 #include "mqtt_link.h"
 #include "net.h"
@@ -28,7 +29,7 @@ constexpr char TOPIC_TELEMETRY[] = "iotlab/v1/" DEVICE_ID "/telemetry";
 constexpr char TOPIC_STATUS[] = "iotlab/v1/" DEVICE_ID "/status";
 
 EnvSensor envSensor;
-// ด่าน 1+: PMS5003 จะมาเป็นเซนเซอร์ตัวที่สองตรงนี้ (เช่น DustSensor dust;) แล้วเติม pm*_ugm3 ใน measureAndPublish()
+DustSensor dustSensor;  // ไม่ได้ต่อ PMS5003 ก็ไม่เป็นไร — แค่ไม่มี pm* ในข้อความ
 
 uint32_t seq = 0;
 uint32_t nextMeasureAt = 0;
@@ -54,7 +55,7 @@ void measureAndPublish() {
   t.seq = ++seq;
   t.ts = net::unixTime();
   envSensor.read(t);
-  // dust.read(t);  ← ด่าน 1+
+  dustSensor.read(t);
 
   // สุขภาพบอร์ด · uptime จาก esp_timer (64 บิต µs) ไม่วนกลับทุก 49 วันแบบ millis()
   t.uptime_s = (int32_t)(esp_timer_get_time() / 1000000);
@@ -111,6 +112,7 @@ void setup() {
 
   Wire.begin(I2C_SDA, I2C_SCL, I2C_HZ);
   envSensor.begin(Wire);
+  dustSensor.begin(Serial2, PMS_RX, PMS_TX);
 
 #if defined(HAS_WIFI_EAP) && HAS_WIFI_EAP
   net::begin(DEVICE_ID, WIFI_NETWORKS, sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]), &WIFI_EAP);
@@ -126,6 +128,7 @@ void loop() {
   bool wifiUp = net::loop();
   if (net::takeReconnectedFlag()) mqtt_link::onWifiReconnected();
   mqtt_link::loop(wifiUp);
+  dustSensor.poll();  // PMS5003 ส่งมาเองทุก ~1 วิ — ดูดออกจาก buffer ทุกรอบ ไม่ให้ล้น
 
   uint32_t now = millis();
   if ((int32_t)(now - nextMeasureAt) >= 0) {

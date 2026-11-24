@@ -13,7 +13,7 @@
   py tools/fake-node.py --pm                     # มีเซนเซอร์ฝุ่น PMS5003 ด้วย (ส่ง pm1/pm25/pm10)
   py tools/fake-node.py --no-health              # ไม่ส่ง field สุขภาพบอร์ด เหมือนเฟิร์มแวร์ 0.2.0
 
-ส่ง field สุขภาพบอร์ดเป็นค่าเริ่ม (เหมือนเฟิร์มแวร์ 0.3.0+): uptime_s · heap_free · heap_min_free · rssi_dbm
+ส่ง field สุขภาพบอร์ดเป็นค่าเริ่ม (เหมือนเฟิร์มแวร์ 0.4.0+): uptime_s · heap_free · heap_min_free · rssi_dbm
 """
 
 from __future__ import annotations

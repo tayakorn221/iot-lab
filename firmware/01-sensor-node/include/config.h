@@ -9,7 +9,7 @@
 #define DEVICE_ID "node-01"
 #endif
 
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.4.0"
 
 // ---------- จังหวะ ----------
 constexpr uint32_t PUBLISH_INTERVAL_MS = 10000;  // ROADMAP ด่าน 1: ทุก 10 วินาที
@@ -19,6 +19,13 @@ constexpr int I2C_SDA = 21;
 constexpr int I2C_SCL = 22;
 constexpr uint32_t I2C_HZ = 100000;  // 100 kHz พอสำหรับอ่านทุก 10 วินาที และทนสายจัมเปอร์ยาวกว่า 400 kHz
 constexpr int LED_PIN = 2;           // ไฟสีฟ้าบน NodeMCU ESP32 / DevKit ส่วนใหญ่
+
+// ---------- PMS5003 (UART2 · ขาที่บอร์ดพิมพ์ว่า RX2 / TX2) ----------
+constexpr int PMS_RX = 16;                   // ESP32 รับ  ← ขา TX ของ PMS5003
+constexpr int PMS_TX = 17;                   // ESP32 ส่ง → ขา RX ของ PMS5003 (ยังไม่ได้สั่งอะไร · ด่าน 3 ใช้สั่งพัก)
+constexpr uint32_t PMS_WARMUP_MS = 30000;    // datasheet: หลังพัดลมเริ่มหมุน ≥ 30 วิค่าถึงนิ่ง
+constexpr uint32_t PMS_LOST_MS = 10000;      // ปกติได้ frame ทุก ~1 วิ (ช้าสุด ~2.3 วิ) · เงียบเกินนี้ = สายหลุด/ไฟดับ
+constexpr int PMS_RX_BUFFER = 1024;          // ≈ 1 วิที่ 9600 bps
 
 // ---------- เครือข่าย ----------
 constexpr uint32_t WIFI_RETRY_MS = 5000;        // ห่างกันอย่างน้อยเท่านี้ระหว่างรอบหา Wi-Fi
