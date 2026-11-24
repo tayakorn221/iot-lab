@@ -9,7 +9,7 @@
 #define DEVICE_ID "node-01"
 #endif
 
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.3.0"
 
 // ---------- จังหวะ ----------
 constexpr uint32_t PUBLISH_INTERVAL_MS = 10000;  // ROADMAP ด่าน 1: ทุก 10 วินาที

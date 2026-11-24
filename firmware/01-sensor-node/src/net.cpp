@@ -6,6 +6,8 @@
 #include <esp_wpa2.h>
 #include <time.h>
 
+#include "link_policy.h"
+
 namespace net {
 namespace {
 
@@ -15,13 +17,11 @@ const WifiEap* eap = nullptr;
 WifiNetwork eapAsNet = {"", "", ""};  // ให้ current() คืนชนิดเดียวกับ Wi-Fi แบบรหัสเดียว (mqtt_link ใช้แค่ broker_ip)
 const char* hostName = "";
 
-bool wasUp = false;
+link_policy::WifiRetry retry(WIFI_RETRY_MS);  // ตัดสินว่าเมื่อไหร่ควรสแกนใหม่ (ทดสอบบนโน้ตบุ๊กได้)
 bool reconnected = false;
 bool mdnsStarted = false;
 bool ntpStarted = false;
 bool timeLogged = false;
-uint32_t lastTry = 0;
-bool triedOnce = false;
 
 // เวลาก่อนนี้ = นาฬิกายังไม่ได้ตั้ง (บอร์ดบูตมาที่ปี 1970)
 constexpr time_t VALID_AFTER = 1700000000;  // พ.ย. 2023
@@ -163,20 +163,14 @@ void begin(const char* hostname, const WifiNetwork* networks, size_t count, cons
 bool loop() {
   bool up = WiFi.status() == WL_CONNECTED;
 
-  if (!up) {
-    uint32_t now = millis();
-    if (!triedOnce || now - lastTry >= WIFI_RETRY_MS) {
-      triedOnce = true;
-      if (wasUp) Serial.println("[wifi] lost -- searching");
-      wasUp = false;
-      up = connectBest();
-      lastTry = millis();
-      if (!up) Serial.printf("[wifi] not joined, retry in %lus\n", WIFI_RETRY_MS / 1000);
-    }
+  if (!up && retry.dueForAttempt(millis())) {
+    if (retry.beginAttempt()) Serial.println("[wifi] lost -- searching");
+    up = connectBest();
+    retry.endAttempt(millis());
+    if (!up) Serial.printf("[wifi] not joined, retry in %lus\n", WIFI_RETRY_MS / 1000);
   }
 
-  if (up && !wasUp) {
-    wasUp = true;
+  if (retry.observe(up)) {
     reconnected = true;
     onUp();
   }
@@ -203,6 +197,8 @@ const WifiNetwork* current() {
   if (hasEap() && ssid == eap->ssid) return &eapAsNet;
   return nullptr;
 }
+
+int rssi() { return WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0; }
 
 IPAddress mdnsLookup(const char* host) {
   if (!mdnsStarted || host == nullptr || host[0] == '\0') return IPAddress();
