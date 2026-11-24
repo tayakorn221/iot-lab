@@ -211,7 +211,7 @@ pio test -e native
 ### จอ OLED 0.96" (v0.5.0)
 
 จอ SSD1306 128×64 แบบ I2C 4 ขา ใช้สายคู่เดียวกับ BME280 (จอ `0x3C` หรือ `0x3D` · BME280 `0x77` ไม่ชนกัน)
-ต่อสาย: [`hardware/wiring/README.md`](../../hardware/wiring/README.md) หัวข้อ + จอ OLED — ทั้งสองตัวต้องแชร์ 3V3 · GND · GPIO21 · GPIO22 ผ่านแถวบน breadboard
+ต่อสาย: [`hardware/wiring/README.md`](../../hardware/wiring/README.md) หัวข้อ + จอ OLED — ทั้งสองตัวแชร์ 3V3 · GND · GPIO21 · GPIO22 ผ่าน 4 แถวใหม่บน breadboard (แยกจากแถวของ PMS5003)
 
 ```
 node-01        ONLINE     ← ชื่อโหนด · ONLINE / NO BROKER / NO WIFI
