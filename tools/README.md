@@ -2,6 +2,8 @@
 
 | สคริปต์ | ทำอะไร | สถานะ |
 |---|---|---|
+| `lab.ps1` | คำสั่งรวมบน Windows: `up` · `ingest` · `dashboard [-Lan]` · `status` · `report` · `mac` · `flash` · `monitor` · `test` · `down` — วิธีใช้ทีละสถานการณ์ใน [`../docs/RUNBOOK.md`](../docs/RUNBOOK.md) | ✅ |
+| `lab_status.py` | สรุปค่าล่าสุดและอายุข้อมูลของแต่ละโหนด (ที่ `lab.ps1 status` เรียก · อ่านฐานอย่างเดียว) | ✅ |
 | `fake-node.py` | โหนดจำลอง ส่ง payload ตาม contract — ทดสอบ ingest/dashboard ได้ก่อนบอร์ดมาถึง | ✅ |
 | `seed-demo.py` | สร้างฐานตัวอย่างประวัติ 26 ชม. (2 โหนด มีช่วงหลุด) ผ่านโค้ด ingest — ดู dashboard ได้ทันที | ✅ |
 | `completeness.py` | % ข้อมูลครบต่อโหนดในช่วงที่เลือก + ช่วงเงียบนานสุด + ช่องว่าง seq + สุขภาพบอร์ด (อ่านฐานอย่างเดียว) | ✅ |

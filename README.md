@@ -17,6 +17,9 @@
 
 **กฎข้อเดียวที่ห้ามแหก:** แก้ topic หรือ payload เมื่อไหร่ ให้แก้ `shared/mqtt-contract.md` ก่อน แล้วค่อยแก้โค้ดสองฝั่งตาม
 
+## ใช้งานประจำวัน (Windows)
+เปิด/ปิด/เช็ก/แฟลช/แชร์ dashboard ผ่าน `tools\lab.ps1` — ขั้นตอนทีละสถานการณ์อยู่ที่ [docs/RUNBOOK.md](docs/RUNBOOK.md)
+
 ## Quick Start (ฝั่ง platform — ยังไม่ต้องมีบอร์ด)
 เปิด Docker Desktop ก่อน แล้วรันจากโฟลเดอร์นี้ทีละหน้าต่าง:
 ```bash
