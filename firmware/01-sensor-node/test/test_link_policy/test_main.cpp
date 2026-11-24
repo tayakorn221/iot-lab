@@ -250,14 +250,15 @@ struct Sim {
 // ROADMAP ด่าน 1: ปิดเราเตอร์ 5 นาทีแล้วเปิด — กลับมาส่งเองภายใน 60 วินาที
 // วัดจาก "เราเตอร์ปล่อยสัญญาณอีกครั้ง" (ไม่รวมเวลาบูตของเราเตอร์เอง) ถึง "ข้อความแรกที่ส่งได้"
 // ข้อความแรกออกได้ช้าสุดอีก PUBLISH_INTERVAL_MS หลังต่อ broker ติด
-// กวาดจังหวะที่เราเตอร์กลับมาทุก 250 ms ตลอดหนึ่งรอบสแกน เพื่อหากรณีแย่สุด
+// กวาดความยาวช่วงดับทีละ 250 ms ตลอดหนึ่งรอบสแกน เพื่อให้เราเตอร์กลับมาตรงทุกจังหวะของรอบ แล้วเก็บกรณีแย่สุด
+// (ต้องกวาดความยาว ไม่ใช่เวลาเริ่มดับ — เลื่อนเวลาเริ่มดับ รอบสแกนก็เลื่อนตาม จังหวะเทียบกับตอนกลับมาไม่เปลี่ยน)
 void test_router_off_5_min_recovers_within_60s() {
   const uint32_t OFF_AT = 60000;
   const uint32_t OFF_FOR = 5u * 60u * 1000u;
   uint32_t worst = 0;
-  for (uint32_t shift = 0; shift < WIFI_RETRY_MS + SCAN_MS + JOIN_MS; shift += 250) {
+  for (uint32_t extra = 0; extra < WIFI_RETRY_MS + SCAN_MS + JOIN_MS; extra += 250) {
     Sim s;
-    s.apOff = {OFF_AT + shift, OFF_AT + shift + OFF_FOR};
+    s.apOff = {OFF_AT, OFF_AT + OFF_FOR + extra};
     s.runUntil(s.apOff.until + 120000);
     TEST_ASSERT_FALSE_MESSAGE(s.restarted, "ไม่ควรรีบูตเพราะดับแค่ 5 นาที");
     TEST_ASSERT_TRUE_MESSAGE(s.lastConnectAt > s.apOff.until, "ต้องต่อ broker กลับได้เอง");
@@ -268,15 +269,17 @@ void test_router_off_5_min_recovers_within_60s() {
   snprintf(msg, sizeof msg, "router back -> broker reconnected: worst %.1f s (+%lu s to first publish)",
            worst / 1000.0, (unsigned long)(PUBLISH_INTERVAL_MS / 1000));
   TEST_MESSAGE(msg);
+  // กันการกวาดพลาดจังหวะแย่: กรณีแย่สุดต้องมีรอบที่ต้องรอ WIFI_RETRY_MS เต็ม ๆ
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(WIFI_RETRY_MS, worst);
   TEST_ASSERT_LESS_OR_EQUAL_UINT32(60000, worst + PUBLISH_INTERVAL_MS);
 }
 
 // broker ดับ 3 นาทีโดย Wi-Fi ยังอยู่ — backoff ตันที่ 15 วิ จึงกลับมาไม่เกิน ~15 วิ + ความพยายามที่ค้างอยู่
 void test_broker_off_3_min_recovers_within_backoff_cap() {
   uint32_t worst = 0;
-  for (uint32_t shift = 0; shift < MQTT_RETRY_MAX_MS + MQTT_FAIL_MS; shift += 250) {
+  for (uint32_t extra = 0; extra < MQTT_RETRY_MAX_MS + MQTT_FAIL_MS; extra += 250) {
     Sim s;
-    s.brokerOff = {60000 + shift, 60000 + shift + 3u * 60u * 1000u};
+    s.brokerOff = {60000, 60000 + 3u * 60u * 1000u + extra};
     s.runUntil(s.brokerOff.until + 60000);
     TEST_ASSERT_FALSE(s.restarted);
     TEST_ASSERT_TRUE(s.lastConnectAt >= s.brokerOff.until);
@@ -286,6 +289,7 @@ void test_broker_off_3_min_recovers_within_backoff_cap() {
   char msg[80];
   snprintf(msg, sizeof msg, "broker back -> reconnected: worst %.1f s", worst / 1000.0);
   TEST_MESSAGE(msg);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(MQTT_RETRY_MAX_MS, worst);  // กวาดถึงจังหวะที่ต้องรอ backoff เต็มเพดาน
   TEST_ASSERT_LESS_OR_EQUAL_UINT32(MQTT_RETRY_MAX_MS + MQTT_FAIL_MS + MQTT_OK_MS + LOOP_MS, worst);
 }
 

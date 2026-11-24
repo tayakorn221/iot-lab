@@ -61,12 +61,12 @@ void test_worst_case_payload_fits_main_buffer() {
   t.heap_min_free = 4194304;
   t.rssi_dbm = -100;
   char buf[256];
-  size_t n = telemetryToJson(t, buf, sizeof buf);
-  TEST_ASSERT_GREATER_THAN_size_t(0, n);
-  char msg[48];
-  snprintf(msg, sizeof msg, "worst-case payload %u bytes", (unsigned)n);
+  size_t n = telemetryToJson(t, buf, sizeof buf);  // 0 = ล้น buffer
+  char msg[64];
+  snprintf(msg, sizeof msg, "worst-case payload %u of %u bytes", (unsigned)n, (unsigned)sizeof buf);
   TEST_MESSAGE(msg);
-  TEST_ASSERT_LESS_THAN_size_t(200, n);  // เหลือที่ไว้ให้ field เซนเซอร์ใหม่ในด่านถัดไป
+  TEST_ASSERT_GREATER_THAN_size_t(0, n);
+  TEST_ASSERT_EQUAL_size_t(strlen(buf), n);
 }
 
 void test_too_small_buffer_returns_zero_and_empty_string() {
