@@ -31,8 +31,8 @@ struct Writer {
     if (isfinite(v)) add(",\"%s\":%.*f", key, decimals, (double)v);
   }
 
-  void addInt(const char* key, int v) {
-    if (v >= 0) add(",\"%s\":%d", key, v);
+  void addInt(const char* key, long v) {
+    if (v >= 0) add(",\"%s\":%ld", key, v);
   }
 };
 
@@ -49,6 +49,10 @@ size_t telemetryToJson(const Telemetry& t, char* buf, size_t len) {
   w.addInt("pm1_ugm3", t.pm1_ugm3);
   w.addInt("pm25_ugm3", t.pm25_ugm3);
   w.addInt("pm10_ugm3", t.pm10_ugm3);
+  w.addInt("uptime_s", (long)t.uptime_s);
+  w.addInt("heap_free", (long)t.heap_free);
+  w.addInt("heap_min_free", (long)t.heap_min_free);
+  if (t.rssi_dbm < 0) w.add(",\"rssi_dbm\":%d", t.rssi_dbm);
   w.add("}");
   if (!w.ok) {
     buf[0] = '\0';

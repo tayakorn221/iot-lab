@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_system.h>
+#include <esp_timer.h>
 
 #include "config.h"
 #include "dust_sensor.h"
@@ -55,6 +56,12 @@ void measureAndPublish() {
   t.ts = net::unixTime();
   envSensor.read(t);
   dustSensor.read(t);
+
+  // สุขภาพบอร์ด · uptime จาก esp_timer (64 บิต µs) ไม่วนกลับทุก 49 วันแบบ millis()
+  t.uptime_s = (int32_t)(esp_timer_get_time() / 1000000);
+  t.heap_free = (int32_t)ESP.getFreeHeap();
+  t.heap_min_free = (int32_t)ESP.getMinFreeHeap();
+  t.rssi_dbm = net::rssi();
 
   char json[256];
   size_t n = telemetryToJson(t, json, sizeof(json));
@@ -134,7 +141,7 @@ void loop() {
 
   updateLed(wifiUp, mqtt_link::connected());
 
-  if (millis() - mqtt_link::lastOnlineAt() > RESTART_AFTER_OFFLINE_MS) {
+  if (mqtt_link::shouldRestart()) {
     Serial.printf("[main] no broker for %lu min -- restarting as last resort\n",
                   RESTART_AFTER_OFFLINE_MS / 60000);
     delay(100);

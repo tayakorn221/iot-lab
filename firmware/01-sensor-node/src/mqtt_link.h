@@ -24,7 +24,7 @@ bool connected();
 // QoS 1 ไม่ retain · รอ PUBACK ไม่เกิน MQTT_COMMAND_TIMEOUT_MS · คืน false ถ้าส่งไม่สำเร็จ
 bool publish(const char* topic, const char* payload);
 
-// millis() ครั้งล่าสุดที่ยังต่อ broker อยู่ (ก่อนต่อติดครั้งแรก = ตอนบูต)
-uint32_t lastOnlineAt();
+// ไม่ได้ต่อ broker นานเกิน RESTART_AFTER_OFFLINE_MS แล้ว (นับจากต่ออยู่ครั้งล่าสุด หรือจากตอนบูต)
+bool shouldRestart();
 
 }  // namespace mqtt_link

@@ -14,10 +14,12 @@
 | `src/main.cpp` | วงหลัก: ดูแล Wi-Fi → ดูแล MQTT → ครบ 10 วิก็วัดแล้วส่ง → ไฟสถานะ |
 | `src/net.cpp` | Wi-Fi หลายชุด (สแกนครั้งเดียว เลือกตัวที่รู้จักและแรงสุด · รองรับ WPA2-Enterprise PEAP 1 ชุด), mDNS, NTP |
 | `src/mqtt_link.cpp` | ต่อ broker, Last Will, `online`, ต่อใหม่เองแบบเว้นระยะ |
+| `src/link_policy.h` | ส่วน "ตัดสินใจ" ของการต่อใหม่ (เมื่อไหร่สแกน Wi-Fi · รอ broker นานแค่ไหน · หา broker ทางไหน · เมื่อไหร่รีบูต) — ไม่พึ่ง Arduino ทดสอบบนโน้ตบุ๊กได้ |
+| `test/` | unit test รันบนโน้ตบุ๊ก (`pio test -e native`) — ดูหัวข้อ 5 |
 | `src/env_sensor.cpp` | BME280 — อ่าน chip ID, แยก BMP280 ปลอม, สายหลุดแล้วหาใหม่เอง |
 | `src/dust_sensor.cpp` | PMS5003 ทาง UART2 — เก็บ frame ทุกรอบ `loop()`, ทิ้ง 30 วิแรก, ส่งค่าเฉลี่ยต่อรอบ 10 วิ, สายหลุดแล้วรอเอง (v0.3.0) |
-| `src/pms_frame.cpp` | แกะ frame 32 byte ของ PMS5003 + checksum · ไม่พึ่ง Arduino — เทสต์บนโน้ตบุ๊กใน `hosttest/` |
-| `src/telemetry.cpp` | struct หนึ่งรอบวัด → JSON (field ที่ไม่มีค่าไม่ใส่) |
+| `src/pms_frame.cpp` | แกะ frame 32 byte ของ PMS5003 + checksum · ไม่พึ่ง Arduino — เทสต์บนโน้ตบุ๊กใน `test/test_pms_frame/` |
+| `src/telemetry.cpp` | struct หนึ่งรอบวัด → JSON (field ที่ไม่มีค่าไม่ใส่) · รวม field สุขภาพบอร์ด `uptime_s` `heap_free` `heap_min_free` `rssi_dbm` (0.4.0+) |
 
 ## 1. ตั้ง secrets (ครั้งเดียวต่อเครื่องที่ build)
 
@@ -117,6 +119,23 @@ serial monitor ขึ้นต้นด้วยแท็ก `[sensor]` `[wifi]`
 **ข้อจำกัดที่รู้อยู่:** ช่วงไม่มี Wi-Fi `loop()` ติดอยู่ใน `connectBest()` ได้ถึง ~8 วิต่อรอบ (สแกน ~2 วิ + รอต่อ 6 วิ) · Wi-Fi แบบ Enterprise รอต่อได้ถึง 15 วิ
 และต่อ broker ไม่ติดค้างได้ ~3–5 วิต่อครั้ง — ไม่กระทบการส่ง เพราะช่วงนั้นไม่มีทางส่งอยู่แล้ว · ด่าน 3 แยกเป็น FreeRTOS task
 
+### ทดสอบกฎข้างบนบนโน้ตบุ๊ก (ไม่ต้องมีบอร์ด)
+
+```bash
+pio test -e native
+```
+
+ต้องมี `gcc`/`g++` ใน PATH (เครื่องนี้ใช้ WinLibs: `winget install BrechtSanders.WinLibs.POSIX.UCRT` แล้วเปิด terminal ใหม่) · `-v` ให้พิมพ์ผลวัดกรณีแย่สุด
+- `test_link_policy` — `src/link_policy.h` ด้วยค่าจริงใน `include/config.h`
+  - ทีละกฎ: backoff 2 → 4 → 8 → 15 · สลับ mDNS/IP สำรอง · รีบูตหลัง 30 นาทีพอดี · `millis()` วนกลับหลัง 49.7 วัน
+  - จำลองเหตุการณ์ด้วยนาฬิกาปลอม: ปิดเราเตอร์ 5 นาที · broker ดับ 3 นาที · เราเตอร์ดับ 40 นาที · กวาดความยาวช่วงดับทีละ 250 ms หากรณีแย่สุด
+  - ผล (24 พ.ย. 69): เราเตอร์กลับมา → ต่อ broker ได้ช้าสุด 12.6 วิ (+ ไม่เกิน 10 วิถึงข้อความแรก) · broker กลับมา → 18.1 วิ
+- `test_telemetry` — JSON ตาม contract · payload ยาวสุด 212 จาก buffer 256 ไบต์
+- `test_pms_frame` — ตัวแกะ frame PMS5003 (`src/pms_frame.cpp`)
+
+ไม่ได้มาแทนการทดสอบกับเราเตอร์จริง — เวลาสแกน/ล็อกอิน Wi-Fi ใน test เป็นค่าประมาณ (ปรับที่หัวไฟล์ `test/test_link_policy/test_main.cpp`)
+แต่ถ้าแก้ `config.h` หรือ `link_policy.h` แล้ว test ตก แปลว่าไม่ต้องเสียเวลาไปถอดปลั๊กเราเตอร์
+
 ## 6. เช็กลิสต์วันของถึง
 
 ทำตามลำดับ ข้อก่อนหน้ายังไม่ผ่านอย่าข้าม — พังตรงไหนจะได้รู้ว่าพังที่ชั้นไหน
@@ -149,7 +168,7 @@ serial monitor ขึ้นต้นด้วยแท็ก `[sensor]` `[wifi]`
 
 ## 7. ต่อ PMS5003 (หลังเกณฑ์ด่าน 1 ผ่าน)
 
-**สถานะ:** เฟิร์มแวร์ v0.3.0 อ่าน PMS5003 แล้ว · build ผ่านทั้ง node-01/node-02 · ตัวแกะ frame ผ่านเทสต์บนโน้ตบุ๊ก (`hosttest/`) · **ยังไม่ได้ลองกับเซนเซอร์จริง**
+**สถานะ:** เฟิร์มแวร์ v0.3.0 อ่าน PMS5003 แล้ว · build ผ่านทั้ง node-01/node-02 · ตัวแกะ frame ผ่านเทสต์บนโน้ตบุ๊ก (`pio test -e native -f test_pms_frame`) · **ยังไม่ได้ลองกับเซนเซอร์จริง**
 
 เฟิร์มแวร์ตัวเดียวใช้ได้ทั้งโหนดที่ต่อและไม่ต่อ PMS5003 — ไม่ต่อก็แค่ไม่มี `pm*` ในข้อความ กับบรรทัด `[dust] no PMS5003 frames` ตอนวัดครั้งแรก
 

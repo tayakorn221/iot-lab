@@ -25,6 +25,9 @@ bool takeReconnectedFlag();
 // Wi-Fi ชุดที่ต่ออยู่ตอนนี้ (nullptr ถ้าไม่ได้ต่อ)
 const WifiNetwork* current();
 
+// ความแรงสัญญาณ Wi-Fi (dBm ติดลบ) · ไม่ได้ต่อคืน 0
+int rssi();
+
 // ถาม <host>.local ทาง mDNS · ไม่เจอคืน 0.0.0.0
 IPAddress mdnsLookup(const char* host);
 

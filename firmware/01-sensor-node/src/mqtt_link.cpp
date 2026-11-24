@@ -5,54 +5,56 @@
 #include <WiFi.h>
 
 #include "config.h"
+#include "link_policy.h"
 #include "net.h"
 
 namespace mqtt_link {
 namespace {
 
+using link_policy::BrokerSource;
+
 WiFiClient tcp;
-MQTTClient client(512);  // buffer 512 ไบต์ — payload เต็มทุก field ราว 150 ไบต์
+MQTTClient client(512);  // buffer 512 ไบต์ — payload เต็มทุก field ราว 220 ไบต์
 
 const char* id = "";
 const char* statusTopic = "";
 const char* mdnsHost = "";
 uint16_t port = 1883;
 
-IPAddress brokerIp;          // IP ที่ต่อติดล่าสุด · 0.0.0.0 = ต้องหาใหม่
-uint32_t nextAttempt = 0;
-uint32_t retryDelay = MQTT_RETRY_MIN_MS;
-uint32_t failCount = 0;
-bool wasConnected = false;
-uint32_t lastOnline = 0;      // millis() ครั้งล่าสุดที่เห็นว่ายังต่อ broker อยู่
+IPAddress brokerIp;  // IP ที่ต่อติดล่าสุด · 0.0.0.0 = ต้องหาใหม่
+// ตัดสินว่าเมื่อไหร่ควรลองต่อ รอนานแค่ไหน และเมื่อไหร่ควรยอมรีบูต (ทดสอบบนโน้ตบุ๊กได้)
+link_policy::MqttReconnect policy(MQTT_RETRY_MIN_MS, MQTT_RETRY_MAX_MS, RESTART_AFTER_OFFLINE_MS);
 
 bool isSet(const IPAddress& ip) { return ip != IPAddress(0, 0, 0, 0); }
 
-// หา IP ของ broker สำหรับความพยายามครั้งนี้
-// สลับกันระหว่าง mDNS กับ IP สำรอง — ถ้า mDNS ได้ IP ที่ต่อไม่ติด (เช่นเครื่องมีหลายการ์ดเครือข่าย)
-// รอบถัดไปจะได้ลอง IP สำรองบ้าง
+// หา IP ของ broker สำหรับความพยายามครั้งนี้ — ลำดับตาม link_policy::planResolve()
 IPAddress resolve(const char** source) {
-  if (isSet(brokerIp)) {
-    *source = "cached";
-    return brokerIp;
-  }
-
   const WifiNetwork* w = net::current();
   IPAddress fallback;
   bool hasFallback = w != nullptr && w->broker_ip[0] != '\0' && fallback.fromString(w->broker_ip);
-  bool hasMdns = mdnsHost[0] != '\0';
-  bool mdnsTurn = hasMdns && (!hasFallback || failCount % 2 == 0);
+  link_policy::ResolvePlan plan =
+      link_policy::planResolve(isSet(brokerIp), mdnsHost[0] != '\0', hasFallback, policy.failCount());
 
-  if (mdnsTurn) {
-    IPAddress ip = net::mdnsLookup(mdnsHost);
-    if (isSet(ip)) {
-      *source = "mDNS";
-      return ip;
+  for (BrokerSource s : {plan.first, plan.second}) {
+    switch (s) {
+      case BrokerSource::Cached:
+        *source = "cached";
+        return brokerIp;
+      case BrokerSource::Mdns: {
+        IPAddress ip = net::mdnsLookup(mdnsHost);
+        if (isSet(ip)) {
+          *source = "mDNS";
+          return ip;
+        }
+        Serial.printf("[mqtt] mDNS: %s.local not found\n", mdnsHost);
+        break;  // ไปแหล่งที่สอง
+      }
+      case BrokerSource::Fallback:
+        *source = "fallback IP";
+        return fallback;
+      case BrokerSource::None:
+        return IPAddress();
     }
-    Serial.printf("[mqtt] mDNS: %s.local not found\n", mdnsHost);
-  }
-  if (hasFallback) {
-    *source = "fallback IP";
-    return fallback;
   }
   return IPAddress();
 }
@@ -62,7 +64,7 @@ void tryConnect() {
   IPAddress ip = resolve(&source);
   if (!isSet(ip)) {
     Serial.println("[mqtt] no broker address (mDNS failed, no fallback IP for this Wi-Fi)");
-    failCount++;
+    policy.onAttemptFailed();
     return;
   }
 
@@ -71,10 +73,7 @@ void tryConnect() {
   // connect() ค้างได้ ~3 วิ (TCP timeout ของ WiFiClient) + MQTT_COMMAND_TIMEOUT_MS รอ CONNACK
   if (client.connect(id)) {
     brokerIp = ip;
-    failCount = 0;
-    retryDelay = MQTT_RETRY_MIN_MS;
-    wasConnected = true;
-    lastOnline = millis();
+    policy.onConnected(millis());
     // ประกาศ online แบบ retain — ใครเพิ่ง subscribe ก็เห็นสถานะล่าสุดทันที
     bool ok = client.publish(statusTopic, "online", true, 1);
     Serial.printf("[mqtt] connected · status online %s\n", ok ? "sent" : "FAILED");
@@ -83,12 +82,12 @@ void tryConnect() {
 
   Serial.printf("[mqtt] connect failed: err %d, return code %d\n", (int)client.lastError(),
                 (int)client.returnCode());
-  if (net::current() != nullptr && failCount == 0) {
+  if (net::current() != nullptr && policy.failCount() == 0) {
     Serial.println("[mqtt] hint: Wi-Fi OK but broker unreachable -> broker down? firewall on port 1883?"
                    " guest Wi-Fi blocking devices from each other? captive portal?");
   }
   brokerIp = IPAddress();  // IP นี้ใช้ไม่ได้แล้ว รอบหน้าหาใหม่
-  failCount++;
+  policy.onAttemptFailed();
   tcp.stop();
 }
 
@@ -99,7 +98,7 @@ void begin(const char* clientId, const char* statusTopic_, const char* mdnsHost_
   statusTopic = statusTopic_;
   mdnsHost = mdnsHost_;
   port = port_;
-  lastOnline = millis();  // นับเวลาออฟไลน์จากตอนบูต
+  policy.begin(millis());  // นับเวลาออฟไลน์จากตอนบูต
 
   client.begin(tcp);
   // Last Will: ถ้าบอร์ดหายไปเฉย ๆ (ไฟดับ, เน็ตหลุด) broker ประกาศ offline แทนให้
@@ -111,19 +110,16 @@ void begin(const char* clientId, const char* statusTopic_, const char* mdnsHost_
 
 void onWifiReconnected() {
   brokerIp = IPAddress();
-  failCount = 0;
-  retryDelay = MQTT_RETRY_MIN_MS;
-  nextAttempt = millis();  // ต่อ broker ทันที — สำคัญกับเกณฑ์ "กลับมาส่งเองใน 60 วินาที"
+  policy.onWifiReconnected(millis());  // ต่อ broker ทันที — สำคัญกับเกณฑ์ "กลับมาส่งเองใน 60 วินาที"
 }
 
 void loop(bool wifiUp) {
   if (!wifiUp) {
-    if (wasConnected) {
+    if (policy.onWifiLost()) {
       // Wi-Fi หาย แต่ TCP ยังคิดว่าต่ออยู่ — ตัดทิ้งเลย ไม่ต้องรอ keepalive หมดเวลา
       // ห้ามใช้ client.disconnect(): มันส่ง DISCONNECT ซึ่งสั่ง broker ไม่ให้ประกาศ Last Will
       Serial.println("[mqtt] Wi-Fi lost -> dropping MQTT session");
       tcp.stop();
-      wasConnected = false;
     }
     return;
   }
@@ -131,26 +127,22 @@ void loop(bool wifiUp) {
   if (client.connected()) {
     client.loop();  // ส่ง PINGREQ ตามรอบ keepalive · ตรวจว่า broker ยังอยู่
     if (client.connected()) {
-      lastOnline = millis();
+      policy.onStillConnected(millis());
       return;
     }
   }
 
-  if (wasConnected) {
+  if (policy.onConnectionLost(millis())) {
     Serial.printf("[mqtt] lost connection (err %d) -- reconnecting\n", (int)client.lastError());
-    wasConnected = false;
     tcp.stop();
-    nextAttempt = millis();
   }
 
-  uint32_t now = millis();
-  if ((int32_t)(now - nextAttempt) < 0) return;
+  if (!policy.due(millis())) return;
 
   tryConnect();
   if (!client.connected()) {
-    Serial.printf("[mqtt] retry in %lus\n", retryDelay / 1000);
-    nextAttempt = millis() + retryDelay;
-    retryDelay = min(retryDelay * 2, MQTT_RETRY_MAX_MS);
+    uint32_t wait = policy.scheduleRetry(millis());
+    Serial.printf("[mqtt] retry in %lus\n", wait / 1000);
   }
 }
 
@@ -167,6 +159,6 @@ bool publish(const char* topic, const char* payload) {
   return ok;
 }
 
-uint32_t lastOnlineAt() { return lastOnline; }
+bool shouldRestart() { return policy.shouldRestart(millis()); }
 
 }  // namespace mqtt_link

@@ -11,6 +11,9 @@
   py tools/fake-node.py --no-time                # ส่ง ts=0 เหมือนบอร์ดที่ยังไม่ได้เวลา NTP
   py tools/fake-node.py --bad-every 5            # ทุกข้อความที่ 5 ส่ง payload เสีย ไว้ดูว่า ingest ทิ้งถูก
   py tools/fake-node.py --pm                     # มีเซนเซอร์ฝุ่น PMS5003 ด้วย (ส่ง pm1/pm25/pm10)
+  py tools/fake-node.py --no-health              # ไม่ส่ง field สุขภาพบอร์ด เหมือนเฟิร์มแวร์ 0.2.0
+
+ส่ง field สุขภาพบอร์ดเป็นค่าเริ่ม (เหมือนเฟิร์มแวร์ 0.4.0+): uptime_s · heap_free · heap_min_free · rssi_dbm
 """
 
 from __future__ import annotations
@@ -43,6 +46,8 @@ def main() -> None:
     p.add_argument("--no-time", action="store_true", help="ส่ง ts=0 ทุกข้อความ")
     p.add_argument("--bad-every", type=int, default=0, help="ทุกข้อความที่ N ส่ง payload ผิด contract")
     p.add_argument("--pm", action="store_true", help="จำลองเซนเซอร์ฝุ่น — ส่ง pm1_ugm3 / pm25_ugm3 / pm10_ugm3")
+    p.add_argument("--no-health", action="store_true",
+                   help="ไม่ส่ง uptime_s / heap_free / heap_min_free / rssi_dbm (เหมือนเฟิร์มแวร์เก่า)")
     a = p.parse_args()
 
     if not re.fullmatch(r"[a-z0-9-]+", a.device_id):
@@ -70,6 +75,8 @@ def main() -> None:
     client.loop_start()
 
     temp, rh, pres, pm25 = 27.0, 60.0, 1009.0, 20.0
+    booted = time.monotonic()
+    heap, heap_min, rssi = 210_000.0, 210_000, -62.0  # ใกล้ค่าที่ ESP32 + Wi-Fi + MQTT เห็นจริง
     seq = 0
     try:
         while a.count == 0 or seq < a.count:
@@ -90,6 +97,14 @@ def main() -> None:
                 msg["pm1_ugm3"] = round(pm25 * 0.7)
                 msg["pm25_ugm3"] = round(pm25)
                 msg["pm10_ugm3"] = round(pm25 * 1.3)
+            if not a.no_health:
+                heap = walk(heap, 1500, 180_000, 215_000)
+                heap_min = min(heap_min, round(heap))  # ต่ำสุดตั้งแต่บูต — ไม่มีวันขึ้น
+                rssi = walk(rssi, 1.5, -85, -45)
+                msg["uptime_s"] = int(time.monotonic() - booted)
+                msg["heap_free"] = round(heap)
+                msg["heap_min_free"] = heap_min
+                msg["rssi_dbm"] = round(rssi)
             if a.bad_every and seq % a.bad_every == 0:
                 msg["temp_c"] = "27.4"  # สตริงแทนตัวเลข — ingest ต้องทิ้ง
                 tag = "  ← จงใจผิด"
