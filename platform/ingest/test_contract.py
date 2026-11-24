@@ -72,6 +72,17 @@ def test_negative_temp_allowed():
     assert tel('{"ts":0,"seq":1,"temp_c":-3.5}').temp_c == -3.5  # ห้ามลบใช้กับฝุ่นเท่านั้น
 
 
+def test_health_fields():
+    t = tel('{"ts":0,"seq":1,"uptime_s":86400,"heap_free":201344,"heap_min_free":0,"rssi_dbm":-67}')
+    assert (t.uptime_s, t.heap_free, t.heap_min_free, t.rssi_dbm) == (86400, 201344, 0, -67)
+    assert all(isinstance(v, int) for v in (t.uptime_s, t.heap_free, t.heap_min_free, t.rssi_dbm))
+
+
+def test_old_firmware_without_health_fields():
+    t = tel('{"ts":0,"seq":1,"temp_c":27}')  # เฟิร์มแวร์ 0.2.0 ยังผ่าน contract v1
+    assert (t.uptime_s, t.heap_free, t.heap_min_free, t.rssi_dbm) == (None, None, None, None)
+
+
 def test_extra_field_kept_in_raw():
     t = tel('{"ts":0,"seq":1,"co2_ppm":410}')
     assert "co2_ppm" in t.raw
@@ -90,6 +101,14 @@ def test_extra_field_kept_in_raw():
     '{"ts":0,"seq":1,"temp_c":NaN}',
     '{"ts":0,"seq":1,"pm25_ugm3":-1}',  # ฝุ่นติดลบ
     '{"ts":0,"seq":1,"pm10_ugm3":"23"}',
+    '{"ts":0,"seq":1,"uptime_s":-1}',
+    '{"ts":0,"seq":1,"uptime_s":12.5}',     # สุขภาพบอร์ดต้องเป็นจำนวนเต็ม
+    '{"ts":0,"seq":1,"heap_free":"200000"}',
+    '{"ts":0,"seq":1,"heap_min_free":-4}',
+    '{"ts":0,"seq":1,"rssi_dbm":0}',         # 0 = ไม่ได้ต่อ Wi-Fi ต้องไม่ส่ง field นี้
+    '{"ts":0,"seq":1,"rssi_dbm":12}',
+    '{"ts":0,"seq":1,"rssi_dbm":-67.0}',
+    '{"ts":0,"seq":1,"rssi_dbm":true}',
 ])
 def test_telemetry_rejected(payload):
     with pytest.raises(ContractError):
