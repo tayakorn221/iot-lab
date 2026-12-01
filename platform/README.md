@@ -83,7 +83,15 @@ docker exec -it iotlab-broker mosquitto_sub -t "iotlab/#" -v
   ```bash
   docker exec iotlab-broker mosquitto_pub -t iotlab/v1/fake-01/status -r -n
   ```
-- **Docker Desktop ล้มตอนเปิด** ขึ้นข้อความ `sailor-ingest.sock … The file cannot be accessed by the system`
+- **Docker Desktop ล้มตอนเปิด** ขึ้นข้อความ `<ชื่อ>.sock … The file cannot be accessed by the system`
   สาเหตุคือไฟล์ socket ค้างจากรอบก่อน (ชื่อ "Ingest" เป็นบริการของ Docker เอง ไม่ใช่ ingest ของเรา)
-  แก้: ปิด Docker → เปลี่ยนชื่อโฟลเดอร์ `%LOCALAPPDATA%\Docker\run` เป็น `run.stale-<วันที่>` → เปิดใหม่
+  socket ที่เคยค้างบนเครื่องนี้มีสองที่ ดูจาก path ในข้อความ error ว่าตัวไหน:
+  - `sailor-ingest.sock` → โฟลเดอร์ `%LOCALAPPDATA%\Docker\run`
+  - `engine.sock` → โฟลเดอร์ `%LOCALAPPDATA%\docker-secrets-engine`
+
+  แก้: ปิด Docker → เปลี่ยนชื่อโฟลเดอร์นั้นเป็น `<ชื่อเดิม>.stale-<วันที่>` → เปิดใหม่
+  ข้อความ error ฉบับเต็มอยู่ที่ `%LOCALAPPDATA%\Docker\backend.error.json`
+  **ต้องเปลี่ยนชื่อจาก PowerShell หรือ Explorer ของเราเอง ห้ามให้ Claude desktop ทำ** — แอปนั้นเป็นแพ็กเกจ MSIX
+  การเขียนใต้ `%LOCALAPPDATA%` จากในแอปถูกเบนไปลง `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\`
+  คำสั่งดูเหมือนสำเร็จ แต่ Docker ยังเห็นโฟลเดอร์เดิม (เจอจริง 2026-11-06)
   **อย่ากด Reset to factory defaults** — ล้าง image/container ทั้งเครื่อง
