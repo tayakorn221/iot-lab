@@ -41,6 +41,7 @@ void DustSensor::onFrame(const PmsReading& r, uint32_t now) {
   if (!alive_) {
     // frame แรกหลังบูต หรือหลังสายหลุด — ไฟอาจเพิ่งกลับมา พัดลมเพิ่งหมุน นับอุ่นเครื่องใหม่
     alive_ = true;
+    everAlive_ = true;
     warm_ = false;
     aliveSince_ = now;
     warnedNoFrames_ = false;
@@ -81,4 +82,15 @@ void DustSensor::read(Telemetry& t) {
   t.pm25_ugm3 = roundedMean(sum25_, n_);
   t.pm10_ugm3 = roundedMean(sum10_, n_);
   sum1_ = sum25_ = sum10_ = n_ = 0;
+}
+
+PmsState DustSensor::state() const {
+  if (!alive_) return everAlive_ ? PmsState::Lost : PmsState::Absent;
+  return warm_ ? PmsState::Ok : PmsState::Warming;
+}
+
+uint32_t DustSensor::warmupLeftS() const {
+  if (!alive_ || warm_) return 0;
+  uint32_t elapsed = millis() - aliveSince_;
+  return elapsed >= PMS_WARMUP_MS ? 0 : (PMS_WARMUP_MS - elapsed + 999) / 1000;
 }

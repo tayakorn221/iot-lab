@@ -9,7 +9,7 @@
 #define DEVICE_ID "node-01"
 #endif
 
-#define FW_VERSION "0.4.0"
+#define FW_VERSION "0.5.0"
 
 // ---------- จังหวะ ----------
 constexpr uint32_t PUBLISH_INTERVAL_MS = 10000;  // ROADMAP ด่าน 1: ทุก 10 วินาที
@@ -26,6 +26,12 @@ constexpr int PMS_TX = 17;                   // ESP32 ส่ง → ขา RX �
 constexpr uint32_t PMS_WARMUP_MS = 30000;    // datasheet: หลังพัดลมเริ่มหมุน ≥ 30 วิค่าถึงนิ่ง
 constexpr uint32_t PMS_LOST_MS = 10000;      // ปกติได้ frame ทุก ~1 วิ (ช้าสุด ~2.3 วิ) · เงียบเกินนี้ = สายหลุด/ไฟดับ
 constexpr int PMS_RX_BUFFER = 1024;          // ≈ 1 วิที่ 9600 bps
+
+// ---------- จอ OLED SSD1306 128×64 (I2C สายเดียวกับ BME280) ----------
+constexpr uint8_t OLED_ADDRS[] = {0x3C, 0x3D};  // ส่วนใหญ่ 0x3C · บางรุ่นย้ายตัวต้านทานหลังจอเป็น 0x3D — ลองทั้งคู่
+constexpr uint32_t OLED_I2C_HZ = 400000;        // ตอนส่งภาพ 1 KB เร่งเป็น 400 kHz (~25 ms) แล้วคืนเป็น I2C_HZ · จอมีขยะ/กะพริบ = ลดเหลือ 100000
+constexpr uint8_t OLED_CONTRAST = 0x40;         // 0–255 · ต่ำไว้ถนอมจอ (จุดเดิมสว่างนาน ๆ ทิ้งรอยค้าง)
+constexpr uint32_t OLED_REINIT_EVERY = 30;      // ส่งชุดตั้งค่าจอซ้ำทุก 30 ครั้งที่วาด (~5 นาที) — สายหลวมจนจอรีเซ็ตตัวเอง จะกลับมาติดเอง
 
 // ---------- เครือข่าย ----------
 constexpr uint32_t WIFI_RETRY_MS = 5000;        // ห่างกันอย่างน้อยเท่านี้ระหว่างรอบหา Wi-Fi

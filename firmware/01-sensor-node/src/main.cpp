@@ -1,4 +1,4 @@
-// 01-sensor-node — ด่าน 1: ESP32 + BME280 (+ PMS5003 ถ้าต่อ) → MQTT ทุก 10 วินาที
+// 01-sensor-node — ด่าน 1: ESP32 + BME280 (+ PMS5003 · จอ OLED ถ้าต่อ) → MQTT ทุก 10 วินาที
 // topic/payload ตาม shared/mqtt-contract.md (v1) · พฤติกรรมเลียน tools/fake-node.py
 //
 // loop() ไม่มี while วนรอ: ทุกรอบ ดูแล Wi-Fi → ดูแล MQTT → ถึงเวลาก็วัดแล้วส่ง → อัปเดตไฟ
@@ -10,6 +10,7 @@
 #include <esp_timer.h>
 
 #include "config.h"
+#include "display.h"
 #include "dust_sensor.h"
 #include "env_sensor.h"
 #include "mqtt_link.h"
@@ -34,6 +35,10 @@ DustSensor dustSensor;  // ไม่ได้ต่อ PMS5003 ก็ไม่�
 uint32_t seq = 0;
 uint32_t nextMeasureAt = 0;
 uint32_t ledFlashUntil = 0;
+
+Telemetry lastReading;      // ผลวัดรอบล่าสุด ไว้ให้จอวาด
+bool haveReading = false;
+LinkState shownLink = LinkState::NoWifi;
 
 const char* resetReasonText(esp_reset_reason_t r) {
   switch (r) {
@@ -62,6 +67,8 @@ void measureAndPublish() {
   t.heap_free = (int32_t)ESP.getFreeHeap();
   t.heap_min_free = (int32_t)ESP.getMinFreeHeap();
   t.rssi_dbm = net::rssi();
+  lastReading = t;
+  haveReading = true;
 
   char json[256];
   size_t n = telemetryToJson(t, json, sizeof(json));
@@ -77,6 +84,17 @@ void measureAndPublish() {
   bool ok = mqtt_link::publish(TOPIC_TELEMETRY, json);
   Serial.printf("[pub] %s %s\n", ok ? "ok    " : "FAILED", json);
   if (ok) ledFlashUntil = millis() + 80;
+}
+
+void refreshDisplay(LinkState link) {
+  ScreenInput in;
+  in.deviceId = DEVICE_ID;
+  in.link = link;
+  in.pms = dustSensor.state();
+  in.warmupLeftS = dustSensor.warmupLeftS();
+  in.t = haveReading ? &lastReading : nullptr;
+  display::show(in);
+  shownLink = link;
 }
 
 // ไฟบนบอร์ดบอกสถานะ — ไม่ต้องต่อ serial ก็รู้ว่าค้างตรงไหน
@@ -112,6 +130,7 @@ void setup() {
 
   Wire.begin(I2C_SDA, I2C_SCL, I2C_HZ);
   envSensor.begin(Wire);
+  display::begin(Wire, DEVICE_ID, FW_VERSION);  // จอใช้สาย I2C เดียวกับ BME280
   dustSensor.begin(Serial2, PMS_RX, PMS_TX);
 
 #if defined(HAS_WIFI_EAP) && HAS_WIFI_EAP
@@ -131,15 +150,22 @@ void loop() {
   dustSensor.poll();  // PMS5003 ส่งมาเองทุก ~1 วิ — ดูดออกจาก buffer ทุกรอบ ไม่ให้ล้น
 
   uint32_t now = millis();
+  bool measured = false;
   if ((int32_t)(now - nextMeasureAt) >= 0) {
     // นับรอบถัดไปจากกำหนดเดิม ไม่ใช่จากตอนนี้ — จังหวะไม่ไหลช้าลงทีละนิด
     nextMeasureAt += PUBLISH_INTERVAL_MS;
     // ถ้าเพิ่งค้างนานเกินรอบ (เช่นหา Wi-Fi) ไม่ต้องส่งรัวชดเชย เริ่มนับใหม่จากตอนนี้
     if ((int32_t)(now - nextMeasureAt) >= 0) nextMeasureAt = now + PUBLISH_INTERVAL_MS;
     measureAndPublish();
+    measured = true;
   }
 
-  updateLed(wifiUp, mqtt_link::connected());
+  bool mqttUp = mqtt_link::connected();
+  LinkState link = !wifiUp ? LinkState::NoWifi : (!mqttUp ? LinkState::NoBroker : LinkState::Online);
+  // วาดจอหลังวัดทุกรอบ และทันทีที่เน็ตหลุด/กลับ — ไม่วาดทุกรอบ loop (วาดหนึ่งครั้ง ~25 ms)
+  if (measured || link != shownLink) refreshDisplay(link);
+
+  updateLed(wifiUp, mqttUp);
 
   if (mqtt_link::shouldRestart()) {
     Serial.printf("[main] no broker for %lu min -- restarting as last resort\n",
