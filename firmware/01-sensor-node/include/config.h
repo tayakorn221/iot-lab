@@ -1,6 +1,7 @@
 // config.h — ค่าตั้งที่ไม่ใช่ความลับ (commit ได้) · ความลับอยู่ใน secrets.h
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 // ---------- ตัวตนของโหนด ----------
@@ -9,7 +10,7 @@
 #define DEVICE_ID "node-01"
 #endif
 
-#define FW_VERSION "0.5.0"
+#define FW_VERSION "0.6.0"
 
 // ---------- จังหวะ ----------
 constexpr uint32_t PUBLISH_INTERVAL_MS = 10000;  // ROADMAP ด่าน 1: ทุก 10 วินาที
@@ -46,6 +47,15 @@ constexpr int MQTT_COMMAND_TIMEOUT_MS = 2000;    // รอ CONNACK / PUBACK น�
 // ทางหนีสุดท้าย: ไม่ได้ต่อ broker นานเท่านี้ → รีบูตตัวเอง (seq เริ่มนับใหม่ — เห็นได้ใน DB)
 // ตั้งยาวกว่าการทดสอบด่าน 1 (ปิดเราเตอร์ 5 นาที) มาก เพื่อไม่ให้ไปบังบั๊กการต่อกลับเอง
 constexpr uint32_t RESTART_AFTER_OFFLINE_MS = 30UL * 60UL * 1000UL;
+
+// ---------- เก็บค่าตอนส่งไม่ได้ แล้วส่งตามทีหลัง (src/backlog.h) ----------
+// 360 ค่า = 1 ชม. ต่อไฟล์ · 48 ไฟล์ = 48 ชม. ≈ 710 KB จากพาร์ทิชัน LittleFS ~1.4 MB · เต็มแล้วทิ้งชั่วโมงเก่าสุด
+// เขียนแฟลชเฉพาะตอนส่งไม่ได้ (หรือยังไล่ส่งของค้างไม่หมด) — ตอนออนไลน์ปกติไม่แตะแฟลชเลย
+constexpr size_t BACKLOG_RECORDS_PER_SEGMENT = 360;
+constexpr size_t BACKLOG_MAX_SEGMENTS = 48;
+// ไล่ส่งของค้างรอบละไม่เกินเท่านี้ — กัน loop() ค้างนานจน buffer UART ของ PMS5003 (~1 วิ) ล้น
+constexpr int BACKLOG_DRAIN_MAX_PER_LOOP = 10;
+constexpr uint32_t BACKLOG_DRAIN_BUDGET_MS = 250;
 
 // ---------- ชนิดข้อมูลที่ secrets.h ใช้ ----------
 struct WifiNetwork {

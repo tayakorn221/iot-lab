@@ -1,14 +1,16 @@
 // 01-sensor-node — ด่าน 1: ESP32 + BME280 (+ PMS5003 · จอ OLED ถ้าต่อ) → MQTT ทุก 10 วินาที
 // topic/payload ตาม shared/mqtt-contract.md (v1) · พฤติกรรมเลียน tools/fake-node.py
 //
-// loop() ไม่มี while วนรอ: ทุกรอบ ดูแล Wi-Fi → ดูแล MQTT → ถึงเวลาก็วัดแล้วส่ง → อัปเดตไฟ
-// เน็ตหลุด/broker ดับ ระหว่างนั้นยังวัดและนับ seq ต่อ แต่ทิ้งข้อความ (seq ที่ขาดใน DB = ช่วงที่หลุด)
-// ด่าน 3 ค่อยเก็บค้างไว้ส่งทีหลัง
+// loop() ไม่มี while วนรอ: ทุกรอบ ดูแล Wi-Fi → ดูแล MQTT → ถึงเวลาก็วัดแล้วส่ง → ไล่ส่งของค้าง → อัปเดตไฟ
+// เน็ตหลุด/broker ดับ ระหว่างนั้นยังวัดและนับ seq ต่อ แล้วเก็บลงแฟลช (src/backlog.h) ต่อได้เมื่อไหร่ส่งตามเรียงเก่า→ใหม่
+// ที่ยังหาย: ค่าที่วัดตอนบอร์ดยังไม่ได้เวลาจาก NTP (ts = 0 ส่งย้อนหลังแล้ว ingest จะใส่เวลาผิด) และของเกิน 48 ชม.
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 
+#include "backlog.h"
+#include "backlog_fs.h"
 #include "config.h"
 #include "display.h"
 #include "dust_sensor.h"
@@ -31,6 +33,11 @@ constexpr char TOPIC_STATUS[] = "iotlab/v1/" DEVICE_ID "/status";
 
 EnvSensor envSensor;
 DustSensor dustSensor;  // ไม่ได้ต่อ PMS5003 ก็ไม่เป็นไร — แค่ไม่มี pm* ในข้อความ
+
+backlog_fs::LittleFsStore backlogStore;
+backlog::Backlog pendingQueue(backlogStore, BACKLOG_RECORDS_PER_SEGMENT, BACKLOG_MAX_SEGMENTS);
+bool backlogOk = false;  // false = แฟลชใช้ไม่ได้ ทำงานแบบเดิม (ส่งไม่ได้ก็ทิ้ง)
+uint32_t drainedThisRun = 0;
 
 uint32_t seq = 0;
 uint32_t nextMeasureAt = 0;
@@ -77,13 +84,68 @@ void measureAndPublish() {
     return;
   }
 
-  if (!mqtt_link::connected()) {
+  // ส่งสดได้เฉพาะตอนไม่มีของค้าง — มีของค้างต้องต่อคิว ไม่งั้น seq สลับลำดับ
+  bool queueEmpty = !backlogOk || pendingQueue.empty();
+  if (mqtt_link::connected() && queueEmpty) {
+    bool ok = mqtt_link::publish(TOPIC_TELEMETRY, json);
+    Serial.printf("[pub] %s %s\n", ok ? "ok    " : "FAILED", json);
+    if (ok) {
+      ledFlashUntil = millis() + 80;
+      return;
+    }
+    // ไม่ได้ PUBACK → เก็บไว้ส่งใหม่ · ถ้าจริง ๆ ไปถึงแล้ว ingest กันซ้ำด้วย (device_id, ts, seq)
+  }
+
+  if (t.ts == 0) {
+    // ยังไม่ได้เวลา NTP — ส่งย้อนหลังไป ingest จะใช้เวลาที่รับแทนเวลาวัด ข้อมูลผิดที่ในกราฟ
+    Serial.printf("[pub] not sent, no clock to queue with, dropped seq=%lu %s\n", (unsigned long)t.seq, json);
+    return;
+  }
+  if (!backlogOk) {
     Serial.printf("[pub] offline, dropped seq=%lu %s\n", (unsigned long)t.seq, json);
     return;
   }
-  bool ok = mqtt_link::publish(TOPIC_TELEMETRY, json);
-  Serial.printf("[pub] %s %s\n", ok ? "ok    " : "FAILED", json);
-  if (ok) ledFlashUntil = millis() + 80;
+  uint32_t droppedBefore = pendingQueue.dropped();
+  if (!pendingQueue.push(t)) {
+    Serial.printf("[backlog] FLASH WRITE FAILED, dropped seq=%lu\n", (unsigned long)t.seq);
+    return;
+  }
+  Serial.printf("[backlog] queued seq=%lu · waiting %u\n", (unsigned long)t.seq, (unsigned)pendingQueue.pending());
+  if (pendingQueue.dropped() != droppedBefore) {
+    Serial.printf("[backlog] full -- dropped oldest hour (%lu readings dropped so far)\n",
+                  (unsigned long)pendingQueue.dropped());
+  }
+}
+
+// ส่งของค้างทีละไม่กี่ข้อความต่อรอบ loop() · ส่งไม่ผ่าน = หยุด รอ mqtt_link ต่อใหม่แล้วค่อยลองตัวเดิม
+void drainBacklog() {
+  if (!backlogOk || pendingQueue.empty() || !mqtt_link::connected()) return;
+  uint32_t start = millis();
+  for (int i = 0; i < BACKLOG_DRAIN_MAX_PER_LOOP && millis() - start < BACKLOG_DRAIN_BUDGET_MS; i++) {
+    Telemetry t;
+    if (!pendingQueue.peek(t)) break;
+    char json[256];
+    if (telemetryToJson(t, json, sizeof(json)) == 0) {
+      pendingQueue.pop();  // ไม่ควรเกิด (ขนาดเดียวกับตอนส่งสด) · ข้ามไป ไม่ให้คิวค้าง
+      continue;
+    }
+    if (!mqtt_link::publish(TOPIC_TELEMETRY, json)) {
+      Serial.printf("[backlog] resend FAILED seq=%lu -- will retry after reconnect\n", (unsigned long)t.seq);
+      return;
+    }
+    pendingQueue.pop();
+    drainedThisRun++;
+    if (drainedThisRun % 100 == 0) {
+      Serial.printf("[backlog] resent %lu · waiting %u\n", (unsigned long)drainedThisRun,
+                    (unsigned)pendingQueue.pending());
+    }
+  }
+  if (pendingQueue.empty()) {
+    Serial.printf("[backlog] caught up: resent %lu · dropped %lu since boot\n", (unsigned long)drainedThisRun,
+                  (unsigned long)pendingQueue.dropped());
+    drainedThisRun = 0;
+    ledFlashUntil = millis() + 80;
+  }
 }
 
 void refreshDisplay(LinkState link) {
@@ -133,6 +195,11 @@ void setup() {
   display::begin(Wire, DEVICE_ID, FW_VERSION);  // จอใช้สาย I2C เดียวกับ BME280
   dustSensor.begin(Serial2, PMS_RX, PMS_TX);
 
+  backlogOk = backlogStore.mount() && pendingQueue.begin();
+  if (backlogOk) {
+    Serial.printf("[backlog] %u readings waiting from before this boot\n", (unsigned)pendingQueue.pending());
+  }
+
 #if defined(HAS_WIFI_EAP) && HAS_WIFI_EAP
   net::begin(DEVICE_ID, WIFI_NETWORKS, sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]), &WIFI_EAP);
 #else
@@ -159,6 +226,7 @@ void loop() {
     measureAndPublish();
     measured = true;
   }
+  drainBacklog();
 
   bool mqttUp = mqtt_link::connected();
   LinkState link = !wifiUp ? LinkState::NoWifi : (!mqttUp ? LinkState::NoBroker : LinkState::Online);
