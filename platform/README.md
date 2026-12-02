@@ -78,6 +78,18 @@ docker exec -it iotlab-broker mosquitto_sub -t "iotlab/#" -v
 ```
 
 ## กับดักที่เจอแล้ว
+- **broker ขึ้นไม่ได้ `Exited (127)` หลังลบ worktree** — `docker logs` เงียบ แต่ `docker inspect iotlab-broker` ขึ้น
+  `error mounting …/mosquitto.conf … not a directory` (เจอจริง 2026-12-02)
+  สาเหตุ: เคยสั่ง `docker compose up` จาก worktree ใน `_work\` · compose ทุก checkout ชื่อ project `platform` เหมือนกัน
+  container `iotlab-broker` ของ worktree จึงแทนตัวจริงและ mount `mosquitto.conf` จาก worktree
+  พอลบ worktree แล้ว `restart: unless-stopped` สั่งเปิดใหม่ Docker หาไฟล์ไม่เจอเลยสร้าง path นั้นเป็น**โฟลเดอร์เปล่า**
+  แก้ (จากโฟลเดอร์ `iot-lab\`): ลบโฟลเดอร์เปล่าที่ Docker สร้างทิ้งไว้ใน `_work\` แล้วสร้าง broker ใหม่ — volume ข้อมูลไม่หาย
+  ```bash
+  docker compose -f platform/docker-compose.yml up -d --force-recreate broker
+  ```
+  กัน: เปิด broker ด้วย `tools\lab.ps1 up` (ชี้ compose ของ `iot-lab\` ให้เองแม้สั่งจาก worktree) ·
+  ถ้าเคยรัน compose ตรงจาก worktree ให้ `docker compose down` ในนั้นก่อนลบ worktree
+  เช็กว่าตอนนี้ mount จากไหน: `docker inspect iotlab-broker --format "{{range .Mounts}}{{.Source}} {{end}}"`
 - **โหนดผีโผล่ใน dashboard** — สถานะ online/offline เป็นข้อความ retain broker จำไว้ตลอดและส่งให้ ingest ทุกครั้ง
   โหนดทดสอบที่เลิกใช้แล้วจึงโผล่ในฐานใหม่ · ล้างทีละ topic ด้วยการส่งข้อความว่างแบบ retain (ingest ข้ามข้อความว่างให้เอง):
   ```bash
