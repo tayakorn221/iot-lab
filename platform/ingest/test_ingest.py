@@ -121,3 +121,30 @@ def test_gap_across_ingest_restart(tmp_path):
     db = open_db(path)
     send(Ingest(db), 15, T0 + 50)
     assert gaps(db) == [("node-01", "gap", 10, 15, 4, T0, T0 + 50)]
+
+
+def test_backfill_burst_lands_at_measured_time(tmp_path):
+    """บอร์ดเก็บค่าไว้ตอน broker ดับ แล้วส่งตามทีหลังรวดเดียว (firmware v0.6.0 src/backlog.h)"""
+    db = open_db(tmp_path / "t.sqlite")
+    ing = Ingest(db)
+    send(ing, 1, T0)
+    arrived = T0 + 3600  # ทั้งชั่วโมงไหลเข้ามาในวินาทีเดียว
+    for seq in range(2, 362):
+        payload = json.dumps({"ts": T0 + (seq - 1) * 10, "seq": seq, "temp_c": 27.0}).encode()
+        ing.handle("iotlab/v1/node-01/telemetry", payload, arrived)
+    assert gaps(db) == []
+    rows = db.execute("SELECT MIN(ts), MAX(ts), COUNT(*), MIN(ts_source) FROM telemetry").fetchone()
+    assert rows == (T0, T0 + 3600, 361, "device")  # กราฟใช้ ts = เวลาวัด ไม่ใช่เวลาที่รับ
+
+
+def test_backlog_resent_after_reboot_is_deduped(tmp_path):
+    """บอร์ดรีบูตกลางการไล่ส่ง → ส่งไฟล์นั้นซ้ำตั้งแต่ต้น แล้วต่อด้วย seq ของรอบบูตใหม่"""
+    db = open_db(tmp_path / "t.sqlite")
+    ing = Ingest(db)
+    for seq in range(1, 6):
+        send(ing, seq, T0 + seq * 10)
+    for seq in range(1, 11):  # 1-5 ซ้ำ · 6-10 ใหม่
+        send(ing, seq, T0 + seq * 10)
+    send(ing, 1, T0 + 200)  # รอบบูตใหม่
+    assert db.execute("SELECT COUNT(*) FROM telemetry").fetchone() == (11,)
+    assert gaps(db) == [("node-01", "reset", 10, 1, 0, T0 + 100, T0 + 200)]
