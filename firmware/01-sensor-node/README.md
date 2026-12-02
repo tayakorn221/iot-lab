@@ -117,7 +117,8 @@ serial monitor ขึ้นต้นด้วยแท็ก `[sensor]` `[wifi]`
 - **Wi-Fi หาย:** ตัด MQTT ทิ้งทันที แล้วสแกนหา Wi-Fi ที่รู้จักทุก 5 วิ · ได้ Wi-Fi คืนแล้วต่อ broker ทันทีไม่รอ
 - **broker ดับ:** ต่อใหม่เว้นระยะ 2 → 4 → 8 → 15 วิ (เพดาน 15 วิ) · สลับระหว่าง mDNS กับ IP สำรอง
 - **ระหว่างหลุด** ยังวัดและนับ `seq` ต่อ แล้วเก็บลงแฟลช (v0.6.0) · ต่อ broker ได้เมื่อไหร่ส่งตามเรียงเก่า→ใหม่
-  รอบ `loop()` ละไม่เกิน 10 ข้อความ / 250 ms (ถ้า PUBACK กลับใน ~25 ms ≈ 40 ข้อความ/วิ · ของค้าง 1 ชม. ≈ 10 วิ — ยังไม่ได้วัดกับบอร์ดจริง)
+  รอบ `loop()` ละไม่เกิน 10 ข้อความ / 250 ms · ความเร็วจริงขึ้นกับเวลารอ PUBACK:
+  วัดบน KMUTT-Secure (ping บอร์ด ~100–170 ms) ได้ ~9.5 ข้อความ/วิ → ของค้าง 1 ชม. ≈ 40 วิ · 48 ชม. ≈ 30 นาที
   ระหว่างไล่ส่ง ค่าใหม่ต่อท้ายคิว `seq` ไม่สลับ
   - เก็บได้ 48 ชม. (ไฟล์ละ 1 ชม. × 48 ≈ 710 KB) · เกินนั้นทิ้งชั่วโมงเก่าสุด · ตั้งที่ `BACKLOG_*` ใน `include/config.h`
   - เขียนแฟลชเฉพาะตอนส่งไม่ได้ — ออนไลน์ปกติไม่แตะแฟลช (ถนอมอายุแฟลช)
@@ -175,9 +176,9 @@ pio test -e native
 - [ ] ดึงสาย SDA ออกระหว่างรัน → ข้อความยังส่งแต่ไม่มี `temp_c`/`rh_pct`/`pres_hpa` (ไม่ใช่ 0) → เสียบกลับ → ค่ากลับมาเอง
 
 **ส่งย้อนหลัง** (v0.6.0)
-- [ ] แฟลชครั้งแรก serial ขึ้น `[backlog] flash N/M KB used` และ `0 readings waiting` (บูตแรก LittleFS format ตัวเองไม่กี่วินาที)
-- [ ] `docker stop iotlab-broker` 3 นาที → serial ขึ้น `[backlog] queued` ทุก 10 วิ → `docker start iotlab-broker` → `[backlog] caught up`
-  → `SELECT COUNT(*) FROM seq_gap WHERE kind='gap' AND detected_at > <เวลาเริ่มทดสอบ>` ได้ 0 และกราฟช่วงนั้นไม่ขาด
+- [x] แฟลชครั้งแรก serial ขึ้น `[backlog] flash N/M KB used` และ `0 readings waiting` (บูตแรก LittleFS format ตัวเองไม่กี่วินาที) — 2 ธ.ค. 69 (`16/1408 KB`)
+- [x] `docker stop iotlab-broker` 3 นาที → serial ขึ้น `[backlog] queued` ทุก 10 วิ → `docker start iotlab-broker` → `[backlog] caught up`
+  → `SELECT COUNT(*) FROM seq_gap WHERE kind='gap' AND detected_at > <เวลาเริ่มทดสอบ>` ได้ 0 และกราฟช่วงนั้นไม่ขาด — 2 ธ.ค. 69 (ดู journal)
 - [ ] หยุด broker → รอให้ queued สัก 5 ค่า → ถอด USB 10 วิ เสียบใหม่ → serial ขึ้น `5 readings waiting from before this boot` → เปิด broker → ค่าก่อนถอดโผล่ในฐาน
 
 **ย้ายที่** (บ้าน ↔ ที่ทำงาน)
