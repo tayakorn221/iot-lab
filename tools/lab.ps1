@@ -28,20 +28,30 @@ param(
 
 $Repo = Split-Path $PSScriptRoot -Parent
 $Fw = Join-Path $Repo 'firmware\01-sensor-node'
-$Compose = Join-Path $Repo 'platform\docker-compose.yml'
 $Pio = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\pio.exe'
 
 # MAC ของบอร์ดแต่ละตัว (docs/journal/01-first-line.md) — บอร์ด CP2102 ราคาถูกได้ COM เดียวกันทุกตัว แยกจากเลขพอร์ตไม่ได้
 $Macs = @{ 'node-01' = 'd8:bf:c0:97:35:08'; 'node-02' = 'd8:bf:c0:9b:b0:e0' }
 
+function Get-LabRoot {
+  # checkout หลัก iot-lab\ · รันจาก worktree ใน _work\<ชื่อ>\ ก็ชี้กลับมาที่นี่
+  if ((Split-Path $Repo -Leaf) -eq 'iot-lab') { return $Repo }
+  $main = Join-Path $Repo '..\..\iot-lab'
+  if (Test-Path (Join-Path $main 'platform\docker-compose.yml')) { return (Resolve-Path $main).Path }
+  return $Repo
+}
+
+# broker ต้อง mount config จาก iot-lab\ เสมอ ถ้า mount จาก worktree แล้ว worktree ถูกลบ
+# Docker จะสร้าง mosquitto.conf เป็นโฟลเดอร์เปล่าแทน broker ขึ้นไม่ได้ (เจอจริง 2026-12-02 · platform/README.md)
+$Compose = Join-Path (Get-LabRoot) 'platform\docker-compose.yml'
+
 function Get-LabDb {
   # ฐานจริงมีที่เดียว: iot-lab\platform\data\iotlab.sqlite · รันจาก worktree ใน _work\ ก็ยังชี้ฐานนี้
   if ($env:IOTLAB_DB) { return $env:IOTLAB_DB }
   $own = Join-Path $Repo 'platform\data\iotlab.sqlite'
-  if ((Split-Path $Repo -Leaf) -eq 'iot-lab') { return $own }
-  $main = Join-Path $Repo '..\..\iot-lab\platform\data\iotlab.sqlite'
-  if (Test-Path $main) { return (Resolve-Path $main).Path }
-  return $own
+  $main = Join-Path (Get-LabRoot) 'platform\data\iotlab.sqlite'
+  if ($main -ne $own -and -not (Test-Path $main)) { return $own }
+  return $main
 }
 
 function Write-Step([string]$text) { Write-Host "==> $text" -ForegroundColor Cyan }
@@ -77,7 +87,7 @@ switch ($Cmd) {
 
   'up' {
     Test-Docker
-    Write-Step 'เปิด broker'
+    Write-Step "เปิด broker (config จาก $Compose)"
     docker compose -f $Compose up -d
     docker ps --filter name=iotlab-broker --format '{{.Names}}  {{.Status}}  {{.Ports}}'
   }
